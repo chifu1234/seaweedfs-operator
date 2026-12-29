@@ -61,8 +61,8 @@ func TestHelmGlobalImageRegistry(t *testing.T) {
 		images := renderImages(t, chartDir)
 
 		for _, operator := range requireImages(t, images, "seaweedfs-operator") {
-			if !strings.HasPrefix(operator, "chrislusf/seaweedfs-operator:") {
-				t.Errorf("default operator image %q changed; want chrislusf/seaweedfs-operator:<tag> when global.imageRegistry is unset", operator)
+			if !strings.HasPrefix(operator, "ghcr.io/chifu1234/seaweedfs-operator:") {
+				t.Errorf("default operator image %q changed; want ghcr.io/chifu1234/seaweedfs-operator:<tag> when global.imageRegistry is unset", operator)
 			}
 		}
 
@@ -88,8 +88,8 @@ func TestHelmGlobalImageRegistry(t *testing.T) {
 		images := renderImages(t, chartDir, "--set", "global=null")
 
 		for _, operator := range requireImages(t, images, "seaweedfs-operator") {
-			if !strings.HasPrefix(operator, "chrislusf/seaweedfs-operator:") {
-				t.Errorf("operator image %q with nil global; want chrislusf/seaweedfs-operator:<tag>", operator)
+			if !strings.HasPrefix(operator, "ghcr.io/chifu1234/seaweedfs-operator:") {
+				t.Errorf("operator image %q with nil global; want ghcr.io/chifu1234/seaweedfs-operator:<tag>", operator)
 			}
 		}
 	})

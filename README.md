@@ -42,6 +42,14 @@ The chart is also published as an OCI artifact to the GitHub Container Registry,
 helm install seaweedfs-operator oci://ghcr.io/seaweedfs/charts/seaweedfs-operator --version <chart-version>
 ```
 
+This fork publishes its own operator image and chart. After a release from the **Release fork artifacts** workflow:
+
+```bash
+helm install seaweedfs-operator oci://ghcr.io/chifu1234/charts/seaweedfs-operator --version <chart-version>
+```
+
+The chart default image is `ghcr.io/chifu1234/seaweedfs-operator` with a tag matching the chart `appVersion`.
+
 #### Scoped RBAC
 
 Starting in chart version 0.2.0, the chart restricts the manager to the release namespace by default: it renders

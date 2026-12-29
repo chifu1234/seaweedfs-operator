@@ -1,0 +1,159 @@
+name: Release fork artifacts
+
+# Publishes this fork's operator image, Helm chart, and GitHub release.
+# Uses only GITHUB_TOKEN: image and chart go to GHCR, the chart tarball is
+# attached to the GitHub release, and nothing is committed back to master.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Operator image version and chart appVersion (example 1.0.51-tablebucket.1)
+        required: true
+        default: "1.0.51-tablebucket.1"
+        type: string
+      chart_version:
+        description: Helm chart version (example 0.2.5-tablebucket.1)
+        required: true
+        default: "0.2.5-tablebucket.1"
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+env:
+  IMAGE_NAME: ghcr.io/chifu1234/seaweedfs-operator
+  CHART_OCI_REPO: oci://ghcr.io/chifu1234/charts
+
+jobs:
+  release:
+    if: github.repository == 'chifu1234/seaweedfs-operator' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate versions
+        id: versions
+        env:
+          IMAGE_VERSION: ${{ inputs.version }}
+          CHART_VERSION: ${{ inputs.chart_version }}
+        run: |
+          set -euo pipefail
+          IMAGE_VERSION="${IMAGE_VERSION#v}"
+          if [[ ! "$IMAGE_VERSION" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+            echo "::error::Invalid image version: ${IMAGE_VERSION}"
+            exit 1
+          fi
+          if [[ ! "$CHART_VERSION" =~ ^[0-9A-Za-z][0-9A-Za-z._-]*$ ]]; then
+            echo "::error::Invalid chart version: ${CHART_VERSION}"
+            exit 1
+          fi
+          {
+            echo "image_version=${IMAGE_VERSION}"
+            echo "chart_version=${CHART_VERSION}"
+            echo "image_ref=${IMAGE_NAME}:${IMAGE_VERSION}"
+            echo "chart_ref=${CHART_OCI_REPO}/seaweedfs-operator:${CHART_VERSION}"
+          } >> "$GITHUB_OUTPUT"
+          {
+            echo "IMAGE_VERSION=${IMAGE_VERSION}"
+            echo "CHART_VERSION=${CHART_VERSION}"
+            echo "IMAGE_REF=${IMAGE_NAME}:${IMAGE_VERSION}"
+            echo "CHART_REF=${CHART_OCI_REPO}/seaweedfs-operator:${CHART_VERSION}"
+          } >> "$GITHUB_ENV"
+
+      - name: Stamp chart versions and fork image
+        run: |
+          set -euo pipefail
+          sed -i "s/^version: .*/version: ${CHART_VERSION}/" deploy/helm/Chart.yaml
+          sed -i "s/^appVersion: .*/appVersion: \"${IMAGE_VERSION}\"/" deploy/helm/Chart.yaml
+          # Keep the packaged chart pointed at this fork even if values drift.
+          awk -v ver="$IMAGE_VERSION" '
+            BEGIN { in_image=0 }
+            /^image:/ { in_image=1; print; next }
+            in_image && /^[^[:space:]]/ { in_image=0 }
+            in_image && /^  registry:/ { print "  registry: ghcr.io/chifu1234"; next }
+            in_image && /^  repository:/ { print "  repository: seaweedfs-operator"; next }
+            in_image && /^  tag:/ { print "  tag: \"" ver "\""; next }
+            { print }
+          ' deploy/helm/values.yaml > deploy/helm/values.yaml.tmp
+          mv deploy/helm/values.yaml.tmp deploy/helm/values.yaml
+          echo "----- Chart.yaml -----"
+          cat deploy/helm/Chart.yaml
+          echo "----- image values -----"
+          sed -n '/^image:/,/^replicaCount:/p' deploy/helm/values.yaml | head -n 10
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push operator image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: ${{ env.IMAGE_NAME }}:${{ steps.versions.outputs.image_version }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.version=${{ steps.versions.outputs.image_version }}
+            org.opencontainers.image.revision=${{ github.sha }}
+
+      - name: Install Helm
+        uses: azure/setup-helm@v5
+
+      - name: Lint and package Helm chart
+        run: |
+          set -euo pipefail
+          helm lint deploy/helm
+          mkdir -p .release
+          helm package deploy/helm -d .release
+          test -f ".release/seaweedfs-operator-${CHART_VERSION}.tgz"
+          helm template seaweedfs-operator ".release/seaweedfs-operator-${CHART_VERSION}.tgz" \
+            | grep -F "image: \"${IMAGE_REF}\""
+
+      - name: Push Helm chart to GHCR
+        run: |
+          set -euo pipefail
+          echo "${{ secrets.GITHUB_TOKEN }}" | helm registry login ghcr.io --username "${{ github.actor }}" --password-stdin
+          helm push ".release/seaweedfs-operator-${CHART_VERSION}.tgz" "${CHART_OCI_REPO}"
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if gh release view "${IMAGE_VERSION}" >/dev/null 2>&1; then
+            echo "::error::Release ${IMAGE_VERSION} already exists."
+            exit 1
+          fi
+          NOTES="$(printf '%s\n' \
+            "Fork release of seaweedfs-operator for end-to-end testing." \
+            "" \
+            "Image: \`${IMAGE_REF}\`" \
+            "Chart: \`${CHART_REF}\`" \
+            "" \
+            "Install:" \
+            "" \
+            '```bash' \
+            "helm install seaweedfs-operator ${CHART_OCI_REPO}/seaweedfs-operator --version ${CHART_VERSION}" \
+            '```')"
+          gh release create "${IMAGE_VERSION}" \
+            --target "${GITHUB_SHA}" \
+            --title "${IMAGE_VERSION}" \
+            --notes "${NOTES}" \
+            ".release/seaweedfs-operator-${CHART_VERSION}.tgz"

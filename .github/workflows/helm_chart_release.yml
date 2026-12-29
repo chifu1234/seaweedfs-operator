@@ -16,6 +16,8 @@ permissions:
 
 jobs:
   release:
+    # Inherited upstream chart publisher. This fork publishes from release.yml.
+    if: github.repository == 'seaweedfs/seaweedfs-operator'
     runs-on: ubuntu-latest
     outputs:
       chart_version: ${{ steps.set_chart_version.outputs.chart_version }}
@@ -131,6 +133,7 @@ jobs:
 
   oci:
     needs: release
+    if: github.repository == 'seaweedfs/seaweedfs-operator'
     runs-on: ubuntu-latest
     permissions:
       contents: read
