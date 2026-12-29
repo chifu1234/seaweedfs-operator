@@ -52,6 +52,9 @@ permissions:
 
 jobs:
   prepare-release:
+    # Inherited upstream release helper that commits to master and needs a PAT.
+    # This fork publishes from release.yml with GITHUB_TOKEN instead.
+    if: github.repository == 'seaweedfs/seaweedfs-operator'
     runs-on: ubuntu-latest
     env:
       CHART: deploy/helm/Chart.yaml

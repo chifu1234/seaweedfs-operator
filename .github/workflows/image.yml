@@ -10,6 +10,9 @@ on:
 
 jobs:
   build-and-push-image:
+    # Inherited upstream publisher (Docker Hub + ghcr.io/seaweedfs). This fork
+    # publishes from release.yml with GITHUB_TOKEN instead.
+    if: github.repository == 'seaweedfs/seaweedfs-operator'
     runs-on: ubuntu-latest
     permissions:
       contents: read

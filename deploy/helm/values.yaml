@@ -59,7 +59,7 @@ rbac:
     automount: true
 
 image:
-  registry: chrislusf
+  registry: ghcr.io/chifu1234
   repository: seaweedfs-operator
   # -- tag of image to use. Defaults to appVersion in Chart.yaml
   tag: ""
